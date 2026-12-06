@@ -515,8 +515,9 @@
           },
           searchSeries: async (query, options) => {
             const pg = (typeof options === 'object' ? options?.page : options) || 1;
+            const src = (typeof options === 'object' && options?.source) ? options.source : 'hongguo';
             try {
-              const res = await fetch(`${apiBase}/api/search?q=${encodeURIComponent(query)}&page=${pg}`);
+              const res = await fetch(`${apiBase}/api/search?q=${encodeURIComponent(query)}&page=${pg}&source=${encodeURIComponent(src)}`);
               const data = await res.json();
               const results = (data.results || []).map(item => ({
                 ...item,
@@ -529,8 +530,9 @@
           },
           searchSeriesMore: async (query, options) => {
             const pg = (typeof options === 'object' ? options?.page : options) || 2;
+            const src = (typeof options === 'object' && options?.source) ? options.source : 'hongguo';
             try {
-              const res = await fetch(`${apiBase}/api/search?q=${encodeURIComponent(query)}&page=${pg}`);
+              const res = await fetch(`${apiBase}/api/search?q=${encodeURIComponent(query)}&page=${pg}&source=${encodeURIComponent(src)}`);
               const data = await res.json();
               const results = (data.results || []).map(item => ({
                 ...item,

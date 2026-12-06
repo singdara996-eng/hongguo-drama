@@ -220,9 +220,17 @@ function createApp({ token, dataRoot, downloadRoot, media = defaultMedia, search
             const q = (url.searchParams.get('q') || '').trim();
             const rawPage = parseInt(url.searchParams.get('page'), 10);
             const page = Number.isInteger(rawPage) && rawPage >= 1 && rawPage <= 50 ? rawPage : 1;
+            const src = (url.searchParams.get('source') || 'hongguo').trim();
             if (!q || q.length > 200) throw fail('搜索词无效', 400);
-            const result = await search(q, { page, retries: 1, deadline: Date.now() + 20000 });
-            const results = (result.results || []).filter(item => /^\d{1,30}$/.test(String(item.series_id))).map(item => ({
+            let result;
+            if (src === 'xifan') {
+              result = await require('../src/native/xifan.js').search(q, { page, deadline: Date.now() + 20000 });
+            } else if (src === 'hema') {
+              result = await require('../src/native/hema.js').search(q, { page, deadline: Date.now() + 20000 });
+            } else {
+              result = await search(q, { page, retries: 1, deadline: Date.now() + 20000 });
+            }
+            const results = (result.results || []).filter(item => item && item.series_id).map(item => ({
               series_id: String(item.series_id),
               series_title: String(item.series_title || ''),
               cover: item.cover ? (item.cover.includes('/api/proxy-image') ? item.cover : ('/api/proxy-image?url=' + encodeURIComponent(item.cover))) : '',
