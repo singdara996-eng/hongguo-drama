@@ -230,13 +230,13 @@ function createApp({ token, dataRoot, downloadRoot, media = defaultMedia, search
             }));
             return send(200, { success: true, results, page, hasMore: result.hasMore === true || result.has_more === true });
           }
-          return send(200, { success: true, series: await media.series(numericId(route.split('/').pop())) });
+          return send(200, { success: true, series: await media.series(numericId(decodeURIComponent(route.split('/').pop()))) });
         } finally { reading--; }
       }
-      const streamUrlRoute = /^\/api\/stream-url\/([a-zA-Z0-9_-]+)\/([a-zA-Z0-9_-]+)$/.exec(route);
+      const streamUrlRoute = /^\/api\/stream-url\/([^/]+)\/([^/]+)$/.exec(route);
       if (streamUrlRoute && request.method === 'GET') {
-        const sid = streamUrlRoute[1];
-        const vid = streamUrlRoute[2];
+        const sid = decodeURIComponent(streamUrlRoute[1]);
+        const vid = decodeURIComponent(streamUrlRoute[2]);
         const quality = url.searchParams.get('quality') || '480p';
         const cacheKey = `${sid}:${vid}:${quality}`;
         const cached = streamCache.get(cacheKey);
@@ -246,7 +246,12 @@ function createApp({ token, dataRoot, downloadRoot, media = defaultMedia, search
         try {
           const hongguo = require('../src/native/hongguo.js');
           let playWeb = null;
-          if (['360p', '480p', 'auto'].includes(quality)) {
+          if (!/^\d{1,30}$/.test(sid)) {
+            try {
+              const directPlay = await hongguo.fetchPlayUrlSingle(vid, sid);
+              if (directPlay?.url) playWeb = directPlay;
+            } catch (_) {}
+          } else if (['360p', '480p', 'auto'].includes(quality)) {
             try { playWeb = await hongguo.fetchPlayUrlFromWeb(vid, sid); } catch (_) {}
           }
           if (playWeb?.url) {
@@ -260,10 +265,10 @@ function createApp({ token, dataRoot, downloadRoot, media = defaultMedia, search
           return send(200, { success: true, url: `/api/stream/${encodeURIComponent(sid)}/${encodeURIComponent(vid)}?quality=${encodeURIComponent(quality)}`, direct: false });
         }
       }
-      const streamRoute = /^\/api\/stream\/([a-zA-Z0-9_-]+)\/([a-zA-Z0-9_-]+)$/.exec(route);
+      const streamRoute = /^\/api\/stream\/([^/]+)\/([^/]+)$/.exec(route);
       if (streamRoute && request.method === 'GET') {
-        const sid = streamRoute[1];
-        const vid = streamRoute[2];
+        const sid = decodeURIComponent(streamRoute[1]);
+        const vid = decodeURIComponent(streamRoute[2]);
         const quality = url.searchParams.get('quality') || '480p';
         const cacheKey = `${sid}:${vid}:${quality}`;
         try {
@@ -272,6 +277,9 @@ function createApp({ token, dataRoot, downloadRoot, media = defaultMedia, search
           const cached = streamCache.get(cacheKey);
           if (cached && cached.expires > Date.now() && cached.direct) {
             playWeb = { url: cached.url };
+          } else if (!/^\d{1,30}$/.test(sid)) {
+            try { playWeb = await hongguo.fetchPlayUrlSingle(vid, sid); } catch (_) {}
+            if (playWeb?.url) streamCache.set(cacheKey, { url: playWeb.url, direct: true, expires: Date.now() + 1800000 });
           } else if (['360p', '480p', 'auto'].includes(quality)) {
             try { playWeb = await hongguo.fetchPlayUrlFromWeb(vid, sid); } catch (_) {}
             if (playWeb?.url) streamCache.set(cacheKey, { url: playWeb.url, direct: true, expires: Date.now() + 1800000 });
@@ -405,12 +413,13 @@ function createApp({ token, dataRoot, downloadRoot, media = defaultMedia, search
         if (!payload.quality) payload.quality = 'auto';
         assertFields(payload, ['seriesId', 'episodeIds', 'quality']); numericId(payload.seriesId);
         store.checkRoot();
-        if (!Array.isArray(payload.episodeIds) || !payload.episodeIds.length || payload.episodeIds.length > 1000 || payload.episodeIds.some(id => typeof id !== 'string' || !/^\d{1,30}$/.test(id)) || new Set(payload.episodeIds).size !== payload.episodeIds.length) throw fail('请选择有效且不重复的分集');
+        if (!Array.isArray(payload.episodeIds) || !payload.episodeIds.length || payload.episodeIds.length > 1000 || payload.episodeIds.some(id => typeof id !== 'string' || !/^(?:\d{1,30}|(?:xifan|hema|dramabox|reelshort|custom):[a-zA-Z0-9_:-]{1,160})$/.test(id)) || new Set(payload.episodeIds).size !== payload.episodeIds.length) throw fail('请选择有效且不重复的分集');
         const quality = payload.quality || 'auto'; if (!['auto', '720p', '1080p'].includes(quality)) throw fail('画质无效');
         if (reading >= 2) throw fail('上游查询繁忙，请稍后重试', 429);
         let detail; reading++; try { detail = await media.series(payload.seriesId); } finally { reading--; }
         const selected = detail.episodes.filter(item => payload.episodeIds.includes(item.vid));
         if (selected.length !== payload.episodeIds.length) throw fail('选择包含不属于本剧的分集');
+        if (selected.some(item => item.locked)) throw fail('所选分集中包含锁定集数，无法下载');
         // Resolve duplicates after the awaited catalogue so concurrent submissions remain idempotent.
         const tasks = [], added = [];
         for (const episode of selected) {

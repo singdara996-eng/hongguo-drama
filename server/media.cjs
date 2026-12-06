@@ -47,29 +47,39 @@ async function verify(file, quality, signal, expectedDuration = 0) {
   if (result.stderr.trim()) throw fail('视频解码检查失败');
   return info;
 }
-function mediaGuard(value) {
+function mediaGuard(value, allowPublicWeb = false) {
   const url = new URL(value);
   const domains = ['qznovelvod.com', 'fqnovelvod.com', 'douyinvod.com', 'bytecdn.cn', 'bytecdn.com', 'ibytedtos.com', 'bdcgslb.com'];
-  if (url.protocol !== 'https:' || url.username || url.password || (url.port && url.port !== '443') || !domains.some(domain => url.hostname === domain || url.hostname.endsWith(`.${domain}`))) throw fail('片源不属于允许的官方 HTTPS CDN');
+  if (url.protocol !== 'https:' || url.username || url.password || (url.port && url.port !== '443') || (!allowPublicWeb && !domains.some(domain => url.hostname === domain || url.hostname.endsWith(`.${domain}`)))) throw fail('片源不属于允许的官方 HTTPS CDN');
   const guarded = webMediaRequestOptions(value);
   const redirect = guarded.beforeRedirect;
-  return { ...guarded, proxy: false, beforeRedirect(options, response, request) { mediaGuard(new URL(response.headers.location, request.url).href); redirect(options, response, request); } };
+  return { ...guarded, proxy: false, beforeRedirect(options, response, request) { mediaGuard(new URL(response.headers.location, request.url).href, allowPublicWeb); redirect(options, response, request); } };
 }
 const seriesCache = new Map();
 async function series(id) {
   const cached = seriesCache.get(id);
   if (cached && Date.now() - cached.time < 300000) return cached.detail;
-  const result = await hongguo.fetchEpisodeList(numericId(id), { deadline: Date.now() + 25000 });
+  const validId = numericId(id);
+  const result = await hongguo.fetchEpisodeList(validId, { deadline: Date.now() + 25000 });
   const seen = new Set();
-  if (String(result.series_id) !== id || !Array.isArray(result.episodes) || !result.episodes.length || result.episodes.length > 1000) throw fail('剧集目录无效', 502);
+  if (String(result.series_id) !== validId || !Array.isArray(result.episodes) || !result.episodes.length || result.episodes.length > 1000) throw fail('剧集目录无效', 502);
+  const isHongguo = /^\d{1,30}$/.test(validId);
   const episodes = result.episodes.map((episode, index) => {
-    const vid = numericId(String(episode.vid));
-    if (seen.has(vid) || Number(episode.vid_index) !== index + 1 || episode.series_id && String(episode.series_id) !== id || episode.locked) throw fail('分集身份、编号或权限校验失败', 502);
-    seen.add(vid); return { vid, vid_index: index + 1, title: String(episode.title || '') };
+    const vid = isHongguo ? numericId(String(episode.vid)) : String(episode.vid);
+    if (!vid || seen.has(vid) || Number(episode.vid_index) !== index + 1 || (episode.series_id && String(episode.series_id) !== validId)) throw fail('分集身份、编号或权限校验失败', 502);
+    seen.add(vid);
+    return { vid, vid_index: index + 1, title: String(episode.title || ''), ...(episode.locked ? { locked: true } : {}) };
   });
   if (Number(result.total) && Number(result.total) !== episodes.length) throw fail('剧集目录不完整', 502);
-  const detail = { series_id: id, series_title: String(result.series_title || '未命名短剧'), cover: String(result.cover || ''), total: episodes.length, episodes };
-  seriesCache.set(id, { time: Date.now(), detail });
+  const detail = {
+    series_id: validId,
+    series_title: String(result.series_title || '未命名短剧'),
+    cover: String(result.cover || ''),
+    total: episodes.length,
+    ...(result.web_accessible_episodes != null ? { web_accessible_episodes: result.web_accessible_episodes } : {}),
+    episodes
+  };
+  seriesCache.set(validId, { time: Date.now(), detail });
   if (seriesCache.size > 50) seriesCache.delete(seriesCache.keys().next().value);
   return detail;
 }
@@ -78,17 +88,20 @@ async function download(task, store, signal, update) {
   const destination = store.output(task);
   if (fs.existsSync(destination)) { await verify(destination, task.quality, signal); return; }
   const detail = await series(task.seriesId);
-  if (!detail.episodes.some(item => item.vid === task.vid && item.vid_index === task.episodeIndex)) throw fail('分集目录已改变，请重新选集');
+  const matchedEp = detail.episodes.find(item => item.vid === task.vid && item.vid_index === task.episodeIndex);
+  if (!matchedEp) throw fail('分集目录已改变，请重新选集');
+  if (matchedEp.locked) throw fail('该分集当前锁定，无法下载');
   throwIfAborted(signal);
   const info = await hongguo.fetchPlayUrlSingle(task.vid, task.seriesId, { quality: task.quality, signal, allowLowerQuality: true });
   throwIfAborted(signal);
-  if (!info?.url || info.locked || info.vid !== task.vid) throw Object.assign(fail(info?.error || '未取得完整可用片源'), { code: info?.code, sources: info?.sources });
+  if (!info?.url || info.locked || (info.vid && info.vid !== task.vid)) throw Object.assign(fail(info?.error || '未取得完整可用片源'), { code: info?.code, sources: info?.sources });
+  const allowPublicWeb = !/^\d{1,30}$/.test(String(task.seriesId));
   const work = fs.mkdtempSync(path.join(store.directory(task), '.download-'));
   const input = path.join(work, 'input.mp4'), output = path.join(work, 'output.mp4');
   try {
     let response;
     try {
-      response = await axios.get(info.url, { ...mediaGuard(info.url), httpsAgent, responseType: 'stream', timeout: 60000, signal,
+      response = await axios.get(info.url, { ...mediaGuard(info.url, allowPublicWeb), httpsAgent, responseType: 'stream', timeout: 60000, signal,
         headers: { 'User-Agent': info.userAgent || hongguo.UA, 'Accept-Encoding': 'identity', ...(info.referer ? { Referer: info.referer } : {}) } });
     } catch (error) {
       // Non-2xx stream responses are rejected with the unconsumed stream still open; destroy it before rethrowing.

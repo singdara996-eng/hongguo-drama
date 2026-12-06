@@ -3,7 +3,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 
 const ID = /^[a-f0-9-]{36}$/;
-const SERIES = /^\d{1,30}$/;
+const SERIES = /^(?:\d{1,30}|(?:xifan|hema|dramabox|reelshort|custom):[a-zA-Z0-9_:-]{1,160})$/;
 const statuses = new Set(['queued', 'running', 'completed', 'failed', 'cancelled', 'interrupted']);
 function fail(message, status = 400, code) { const error = Object.assign(new Error(message), { status }); if (code) error.code = code; return error; }
 function safeError(error) {
@@ -17,7 +17,7 @@ function invalidArtifact() { return fail('已完成视频不可用，请重新�
 function assertFields(value, allowed) {
   if (!value || Array.isArray(value) || typeof value !== 'object' || Object.keys(value).some(key => !allowed.includes(key))) throw fail('请求字段无效');
 }
-function numericId(value) { if (typeof value !== 'string' || !SERIES.test(value)) throw fail('只支持红果剧集标识'); return value; }
+function numericId(value) { if (typeof value !== 'string' || !SERIES.test(value)) throw fail('剧集标识无效'); return value; }
 function safeTitle(value) { return String(value || '未命名短剧').normalize('NFKC').replace(/[\x00-\x1f\x7f/\\:*?"<>|]/g, '_').replace(/^\.+|[. ]+$/g, '').slice(0, 60) || '未命名短剧'; }
 
 class Storage {
@@ -82,7 +82,8 @@ class Storage {
   }
   directory(task) {
     this.checkRoot();
-    const dir = path.join(this.root, `${safeTitle(task.seriesTitle)}_${numericId(task.seriesId)}`);
+    const safeId = numericId(task.seriesId).replace(/:/g, '_');
+    const dir = path.join(this.root, `${safeTitle(task.seriesTitle)}_${safeId}`);
     if (!fs.existsSync(dir)) fs.mkdirSync(dir, { mode: 0o750 });
     const stat = fs.lstatSync(dir);
     if (!stat.isDirectory() || stat.isSymbolicLink() || fs.realpathSync(dir) !== dir) throw fail('剧集目录不可是符号链接', 409);
