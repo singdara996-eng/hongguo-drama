@@ -65,7 +65,8 @@ async function series(id) {
   if (String(result.series_id) !== validId || !Array.isArray(result.episodes) || !result.episodes.length || result.episodes.length > 1000) throw fail('剧集目录无效', 502);
   const isHongguo = /^\d{1,30}$/.test(validId);
   const episodes = result.episodes.map((episode, index) => {
-    const vid = isHongguo ? numericId(String(episode.vid)) : String(episode.vid);
+    const vid = String(episode.vid || '');
+    if (isHongguo && !/^(?:\d{1,30}|v1_[A-Za-z0-9_-]{8,80})$/.test(vid)) throw fail('分集标识无效', 502);
     if (!vid || seen.has(vid) || Number(episode.vid_index) !== index + 1 || (episode.series_id && String(episode.series_id) !== validId)) throw fail('分集身份、编号或权限校验失败', 502);
     seen.add(vid);
     return { vid, vid_index: index + 1, title: String(episode.title || ''), ...(episode.locked ? { locked: true } : {}) };

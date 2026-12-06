@@ -260,7 +260,7 @@ async function fetchSiteHtml(url, timeout = 30000, signal, { trustedOfficialDns 
  */
 async function fetchPublicFallbackPlayUrl(vid, signal) {
   throwIfAborted(signal);
-  if (!/^\d{1,30}$/.test(String(vid))) return null;
+  if (!/^(?:\d{1,30}|v1_[A-Za-z0-9_-]{8,80})$/.test(String(vid))) return null;
   const guarded = webMediaRequestOptions(PUBLIC_FALLBACK_PLAY_URL, { trustedOfficialDns: true });
   const response = await axios({
     ...guarded,
@@ -331,7 +331,7 @@ function parseEpisodeListHtml(html, seriesId) {
   }
   if (!Array.isArray(detail.vid_list)) throw new Error('官网页面未找到分集数据（vid_list）');
   const vids = detail.vid_list.map(String);
-  if (vids.some(vid => !/^\d{1,30}$/.test(vid)) || new Set(vids).size !== vids.length) {
+  if (vids.some(vid => !/^(?:\d{1,30}|v1_[A-Za-z0-9_-]{8,80})$/.test(vid)) || new Set(vids).size !== vids.length) {
     throw new Error('官网分集数据异常');
   }
   if (!vids.length) throw new Error('官网分集列表为空');

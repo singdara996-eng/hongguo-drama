@@ -421,7 +421,7 @@ function createApp({ token, dataRoot, downloadRoot, media = defaultMedia, search
         if (!payload.quality) payload.quality = 'auto';
         assertFields(payload, ['seriesId', 'episodeIds', 'quality']); numericId(payload.seriesId);
         store.checkRoot();
-        if (!Array.isArray(payload.episodeIds) || !payload.episodeIds.length || payload.episodeIds.length > 1000 || payload.episodeIds.some(id => typeof id !== 'string' || !/^(?:\d{1,30}|(?:xifan|hema|dramabox|reelshort|custom):[a-zA-Z0-9_:-]{1,160})$/.test(id)) || new Set(payload.episodeIds).size !== payload.episodeIds.length) throw fail('请选择有效且不重复的分集');
+        if (!Array.isArray(payload.episodeIds) || !payload.episodeIds.length || payload.episodeIds.length > 1000 || payload.episodeIds.some(id => typeof id !== 'string' || !/^(?:\d{1,30}|v1_[A-Za-z0-9_-]{8,80}|(?:xifan|hema|dramabox|reelshort|custom):[a-zA-Z0-9_:-]{1,160})$/.test(id)) || new Set(payload.episodeIds).size !== payload.episodeIds.length) throw fail('请选择有效且不重复的分集');
         const quality = payload.quality || 'auto'; if (!['auto', '720p', '1080p'].includes(quality)) throw fail('画质无效');
         if (reading >= 2) throw fail('上游查询繁忙，请稍后重试', 429);
         let detail; reading++; try { detail = await media.series(payload.seriesId); } finally { reading--; }
