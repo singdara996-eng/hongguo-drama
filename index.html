@@ -545,7 +545,10 @@
             try {
               const res = await fetch(`${apiBase}/api/series/` + encodeURIComponent(seriesId));
               const data = await res.json();
-              return { success: true, data: data.series || {} };
+              if (!res.ok || !data?.success || !data?.series) {
+                return { success: false, error: data?.error || 'មិនអាចទាញយកទិន្នន័យរឿងបានទេ' };
+              }
+              return { success: true, data: data.series };
             } catch (err) {
               return { success: false, error: String(err) };
             }
@@ -554,7 +557,10 @@
             try {
               const res = await fetch(`${apiBase}/api/series/` + encodeURIComponent(id));
               const data = await res.json();
-              return { success: true, data: data.series || { episodes: [] } };
+              if (!res.ok || !data?.success || !data?.series) {
+                return { success: false, error: data?.error || 'មិនអាចទាញយកភាគរឿងបានទេ', data: { episodes: [] } };
+              }
+              return { success: true, data: data.series };
             } catch (err) {
               return { success: false, error: String(err) };
             }
